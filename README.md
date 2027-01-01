@@ -14,7 +14,7 @@ Diese Version läuft separat unter einer öffentlichen `workers.dev`-Adresse. Di
 
 | Feld | Einstellung |
 | --- | --- |
-| Worker-Name | `regenradar-cache` |
+| Worker-Name | `regenradar` |
 | Git branch / Production branch | `regenradar-cache` |
 | Root directory | Repository-Wurzel, Standard beibehalten |
 | Build command | leer lassen |
@@ -24,6 +24,8 @@ Diese Version läuft separat unter einer öffentlichen `workers.dev`-Adresse. Di
 4. **Deploy** wählen und die ausgegebene `workers.dev`-Adresse öffnen. Bei einem kostenpflichtigen Angebot abbrechen. Für diesen Test genügen Workers Free und Workers KV. Der Import benötigt weder eine eigene Domain noch R2 oder manuell eingetragene Schlüssel.
 
 Cloudflare baut spätere Commits auf dem verbundenen Branch automatisch. Den Build stößt Wrangler über `worker/build.mjs` an. Die [KV-Bindung](https://developers.cloudflare.com/workers/wrangler/configuration/#automatic-provisioning) namens `RADAR` und der [Zeitplan](https://developers.cloudflare.com/workers/configuration/cron-triggers/) stehen in `wrangler.jsonc`.
+
+Bei einem bereits verbundenen Worker unter **Einstellungen → Build → Branch control** den [Produktionsbranch](https://developers.cloudflare.com/workers/ci-cd/builds/build-branches/#change-production-branch) prüfen. Steht dort `main`, auf `regenradar-cache` wechseln und speichern. Der nächste Push auf diesen Branch startet den Build für die Testversion.
 
 ### Prüfen
 
