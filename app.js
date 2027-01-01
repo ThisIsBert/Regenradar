@@ -14,6 +14,7 @@
   const FILM_WINDOW_MINUTES = 60;
   const FILM_PARALLEL_REQUESTS = 5;
   const RADAR_REQUEST_TIMEOUT_MS = 20000;
+  const RADAR_PREVIEW_DELAY_MS = 1500;
   const PULL_REFRESH_THRESHOLD = 90;
   const RADAR_PADDING_FACTOR = 0.08;
   const FORECAST_SLOT_COUNT = 14;
@@ -747,6 +748,44 @@
     radarStatus.classList.toggle("hidden", !message);
   }
 
+  async function loadRadarAnchor(slot, state, signal) {
+    const attempts = [];
+    const timers = [];
+
+    // Keep newest-first selection, but give a slow first load a dated preview.
+    function request(lag) {
+      if (attempts[lag]) return attempts[lag];
+      const time = new Date(slot.getTime() - lag * STEP_MS);
+      attempts[lag] = preloadRadarFrame(FILM_LAYER, time, state, signal).catch(() => null);
+      return attempts[lag];
+    }
+
+    if (!radarOverlayLayer) {
+      for (let lag = 1; lag <= 2; lag += 1) {
+        timers.push(window.setTimeout(async function () {
+          if (signal.aborted || radarOverlayLayer) return;
+          const frame = await request(lag);
+          if (!frame || signal.aborted || radarOverlayLayer) return;
+          updateTimelineLabels(slot);
+          showFrame(frame, 0, slot);
+          loadingState.classList.add("hidden");
+          setRadarStatus(`Stand ${formatTime(frame.frameTime)} – lade aktuelles Radar …`);
+        }, lag * RADAR_PREVIEW_DELAY_MS));
+      }
+    }
+
+    try {
+      for (let lag = 0; lag <= 2; lag += 1) {
+        if (signal.aborted) return null;
+        const frame = await request(lag);
+        if (frame) return frame;
+      }
+      throw new Error("No recent radar frame available.");
+    } finally {
+      timers.forEach(id => window.clearTimeout(id));
+    }
+  }
+
   async function loadCurrentRadarWithFilm() {
     if (!map || isScrubbing) {
       return;
@@ -777,19 +816,8 @@
     loadingState.classList.remove("hidden");
 
     try {
-      let currentFrame;
-      // The latest five-minute slot may not have reached the server yet.
-      for (let lag = 0; lag <= 2; lag += 1) {
-        if (signal.aborted) return;
-        try {
-          currentFrame = await preloadRadarFrame(FILM_LAYER, new Date(slot.getTime() - lag * STEP_MS), state, signal);
-          break;
-        } catch (error) {
-          if (signal.aborted) return;
-          if (lag === 2) throw error;
-        }
-      }
-      if (runId !== currentFilmRunId) return;
+      const currentFrame = await loadRadarAnchor(slot, state, signal);
+      if (signal.aborted || runId !== currentFilmRunId) return;
       currentAnchorTime = currentFrame.frameTime;
       lastSuccessfulRadarSlot = currentFrame.frameTime;
       updateTimelineLabels(currentAnchorTime);
@@ -952,6 +980,7 @@
   loadCurrentView();
   window.setInterval(refreshForecastClock, 30000);
 
+  let lastMapSize = map && map.getSize();
   window.addEventListener(
     "resize",
     debounce(function () {
@@ -960,6 +989,9 @@
       }
 
       map.invalidateSize(false);
+      const size = map.getSize();
+      if (lastMapSize && lastMapSize.equals(size)) return;
+      lastMapSize = size;
       frameCache.clear();
       if (!isScrubbing) {
         loadCurrentView();
@@ -985,8 +1017,14 @@
 
   if ("serviceWorker" in navigator) {
     let reloading = false;
+    let hasController = Boolean(navigator.serviceWorker.controller);
 
     navigator.serviceWorker.addEventListener("controllerchange", function () {
+      // The first clients.claim() should not restart all in-flight requests.
+      if (!hasController) {
+        hasController = Boolean(navigator.serviceWorker.controller);
+        return;
+      }
       if (reloading) {
         return;
       }

@@ -39,7 +39,7 @@ function harness() {
     window: {
       location: { search: '' }, addEventListener() {}, setInterval() {},
       ForecastModel: require('../forecast-model.js'),
-      setTimeout(fn) { timers.set(++timerId, fn); return timerId; },
+      setTimeout(fn, ms) { timers.set(++timerId, { fn, ms }); return timerId; },
       clearTimeout(id) { timers.delete(id); }
     },
     L: {
@@ -64,7 +64,11 @@ function harness() {
   return {
     api: context.api, images, element, timers,
     advance(ms) { now += ms; },
-    expire() { for (const [id, fn] of [...timers]) { timers.delete(id); fn(); } },
+    expire(limit = Infinity) {
+      for (const [id, { fn, ms }] of [...timers]) {
+        if (ms <= limit) { timers.delete(id); fn(); }
+      }
+    },
     pending() { return images.filter(img => img.onload && !img.cancelled); },
     async flush() { for (let i = 0; i < 20; i++) await Promise.resolve(); }
   };
@@ -97,6 +101,61 @@ test('shows current radar before film finishes; partial timeline seeks by time a
   assert.equal(h.images.length, 25, 'current frame is reused by film');
   assert.equal(h.api.state().overlay.getElement().src, selected);
   assert.equal(h.element('radarStatus').textContent, '');
+  assert.equal(h.timers.size, 0);
+});
+
+test('slow first request shows a dated preview and reuses it when the latest image arrives', async () => {
+  const h = harness();
+  const run = h.api.load();
+  await h.flush();
+  h.expire(1499);
+  assert.equal(h.images.length, 1);
+  h.expire(1500);
+  const [latest, preview] = h.pending();
+  assert.equal(new URL(preview.url).searchParams.get('TIME'), '2026-09-13T14:15:00Z');
+  preview.onload();
+  await h.flush();
+  assert.equal(h.api.state().overlay.getElement().src, preview.url);
+  assert.equal(h.api.state().successful, null);
+  assert.match(h.element('radarStatus').textContent, /Stand .*lade aktuelles Radar/);
+  assert.ok(h.element('loadingState').classList.contains('hidden'));
+  h.expire(3000);
+  assert.equal(h.images.length, 2, 'no second preview needed');
+  latest.onload();
+  await h.flush();
+  assert.equal(h.api.state().overlay.getElement().src, latest.url);
+  for (let batch = 0; batch < 10 && h.pending().length; batch++) {
+    h.pending().forEach(img => img.onload());
+    await h.flush();
+  }
+  await run;
+  assert.equal(h.images.length, 25);
+  assert.equal(h.api.state().frames.length, 25);
+  assert.equal(h.timers.size, 0);
+});
+
+test('a later preview cannot overwrite the latest frame or a manual selection', async () => {
+  const h = harness();
+  const run = h.api.load();
+  await h.flush();
+  h.expire(3000);
+  const [latest, previous, older] = h.pending();
+  assert.equal(new URL(older.url).searchParams.get('TIME'), '2026-09-13T14:10:00Z');
+  latest.onload();
+  await h.flush();
+  previous.onload();
+  await h.flush();
+  assert.equal(h.api.state().overlay.getElement().src, latest.url);
+  h.api.seek(0);
+  older.onload();
+  await h.flush();
+  assert.equal(h.api.state().overlay.getElement().src, previous.url);
+  for (let batch = 0; batch < 10 && h.pending().length; batch++) {
+    h.pending().forEach(img => img.onload());
+    await h.flush();
+  }
+  await run;
+  assert.equal(h.images.length, 25);
   assert.equal(h.timers.size, 0);
 });
 
