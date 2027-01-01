@@ -1,0 +1,10 @@
+{
+  "name": "regenradar-cache",
+  "main": "worker/index.mjs",
+  "compatibility_date": "2026-09-01",
+  "workers_dev": true,
+  "build": { "command": "node worker/build.mjs" },
+  "assets": { "directory": "./dist" },
+  "kv_namespaces": [{ "binding": "RADAR" }],
+  "triggers": { "crons": ["3,8,13,18,23,28,33,38,43,48,53,58 * * * *"] }
+}

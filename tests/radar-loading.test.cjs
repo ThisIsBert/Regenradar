@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 
-function harness() {
+function harness(useCache = false) {
   const elements = new Map();
   const images = [];
   const timers = new Map();
@@ -52,6 +52,7 @@ function harness() {
   let source = fs.readFileSync(path.join(__dirname, '../app.js'), 'utf8');
   source = source.replace('  initMap();\n  initTimelineScrub();\n  loadCurrentView();', '');
   source = source.replace(/\}\)\(\);\s*$/, `
+    cachedImageBounds = globalThis.testCacheBounds;
     radarBaseBounds = { getSouthWest: () => ({ x: 1, y: 2 }), getNorthEast: () => ({ x: 3, y: 4 }) };
     map = { options: { crs: { project: x => x } }, getSize: () => ({ x: 400, y: 500 }), hasLayer: () => true };
     globalThis.api = {
@@ -60,6 +61,7 @@ function harness() {
       state: () => ({ anchor: currentAnchorTime, frames: currentFrames, overlay: radarOverlayLayer, successful: lastSuccessfulRadarSlot })
     };
   })();`);
+  context.testCacheBounds = useCache ? [[48, 7], [51, 10]] : undefined;
   vm.runInNewContext(source, context);
   return {
     api: context.api, images, element, timers,
@@ -250,4 +252,53 @@ test('resume detects a new slot even when a previous request is still pending', 
   assert.equal(h.api.stale(), true);
   for (let i = 0; i < 3; i++) { h.expire(); await h.flush(); }
   await run;
+});
+
+test('cache serves observations, forecasts go directly to DWD and the source follows scrubbing', async () => {
+  const h = harness(true);
+  const run = h.api.load();
+  await h.flush();
+  h.images[0].onload();
+  await h.flush();
+  assert.match(h.element('radarSource').textContent, /Cloudflare-Cache/);
+  for (let batch = 0; batch < 10 && h.pending().length; batch++) {
+    h.pending().forEach(img => img.onload());
+    await h.flush();
+  }
+  await run;
+  const cached = h.images.filter(img => img.url.startsWith('./radar/'));
+  assert.equal(cached.length, 13);
+  assert.equal(h.images.length, 25);
+  for (const img of h.images.filter(img => !cached.includes(img))) {
+    assert.ok(Date.parse(new URL(img.url).searchParams.get('TIME')) > Date.parse('2026-09-13T14:20:00Z'));
+  }
+  h.api.seek(1);
+  assert.match(h.element('radarSource').textContent, /DWD direkt/);
+  h.api.seek(0);
+  assert.match(h.element('radarSource').textContent, /Cloudflare-Cache/);
+});
+
+test('missing and slow cache slots fall back to the same timestamp at DWD', async () => {
+  const h = harness(true);
+  const run = h.api.load();
+  await h.flush();
+  h.expire(0);
+  await h.flush();
+  assert.equal(h.pending().length, 2);
+  h.images[0].onerror();
+  await h.flush();
+  const current = h.pending().find(img => img.url.startsWith('https://maps.dwd.de/'));
+  assert.equal(new URL(current.url).searchParams.get('TIME'), '2026-09-13T14:20:00Z');
+  h.expire(900);
+  await h.flush();
+  assert.ok(h.pending().some(img => new URL(img.url).searchParams.get('TIME') === '2026-09-13T14:15:00Z'));
+  current.onload();
+  await h.flush();
+  assert.match(h.element('radarSource').textContent, /DWD direkt/);
+  for (let batch = 0; batch < 10 && h.pending().length; batch++) {
+    h.pending().forEach(img => img.onload());
+    await h.flush();
+  }
+  await run;
+  assert.equal(h.timers.size, 0);
 });

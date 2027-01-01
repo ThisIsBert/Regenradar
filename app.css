@@ -182,6 +182,20 @@ button[disabled] {
   color: var(--muted);
 }
 
+.radar-source {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.3rem;
+  margin-top: 0.5rem;
+  color: var(--muted);
+  font-size: 0.73rem;
+}
+
+.radar-source a {
+  color: inherit;
+}
+
 .forecast {
   margin-top: 1.1rem;
   padding: 1rem;

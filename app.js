@@ -15,6 +15,7 @@
   const FILM_PARALLEL_REQUESTS = 5;
   const RADAR_REQUEST_TIMEOUT_MS = 20000;
   const RADAR_PREVIEW_DELAY_MS = 1500;
+  const CACHE_TIMEOUT_MS = 900;
   const PULL_REFRESH_THRESHOLD = 90;
   const RADAR_PADDING_FACTOR = 0.08;
   const FORECAST_SLOT_COUNT = 14;
@@ -29,6 +30,7 @@
   const mapEl = document.getElementById("map");
   const loadingState = document.getElementById("loadingState");
   const radarStatus = document.getElementById("radarStatus");
+  const radarSource = document.getElementById("radarSource");
   const timelineTrack = document.getElementById("timelineTrack");
   const timelineMarker = document.getElementById("timelineMarker");
   const timelineStart = document.getElementById("timelineStart");
@@ -40,6 +42,7 @@
   let map;
   let radarOverlayLayer;
   let radarBaseBounds;
+  let cachedImageBounds;
   let currentFilmRunId = 0;
   let touchStartY = 0;
   let pullTriggered = false;
@@ -506,6 +509,15 @@
     const startZoom = map.getZoom();
     const startViewBounds = map.getBounds();
     radarBaseBounds = startViewBounds.pad(RADAR_PADDING_FACTOR);
+    // The Worker renders a single larger, fixed rectangle for all devices.
+    // Direct WMS responses still use Leaflet's device-specific rectangle.
+    if (window.RADAR_CACHE_BBOX) {
+      const [west, south, east, north] = window.RADAR_CACHE_BBOX;
+      cachedImageBounds = L.latLngBounds(
+        map.options.crs.unproject(L.point(west, south)),
+        map.options.crs.unproject(L.point(east, north))
+      );
+    }
     map.setMinZoom(startZoom);
     map.setMaxZoom(startZoom + MAX_ZOOM_STEPS);
     map.setMaxBounds(startViewBounds);
@@ -549,7 +561,7 @@
       return;
     }
 
-    const overlayBounds = radarBaseBounds || INITIAL_BOUNDS;
+    const overlayBounds = frame.cached ? cachedImageBounds : radarBaseBounds || INITIAL_BOUNDS;
     if (!radarOverlayLayer) {
       radarOverlayLayer = L.imageOverlay(frame.url, overlayBounds, {
         opacity: 0.88,
@@ -568,6 +580,7 @@
       }
     }
     updateTimelineMarkerByTime(frame.frameTime, anchorTime);
+    radarSource.textContent = `${formatTime(frame.frameTime)} · ${frame.cached ? "Cloudflare-Cache" : "DWD direkt"}`;
   }
 
   function setTimelineReadyState(isReady) {
@@ -586,12 +599,8 @@
     return `${kind}|${timeIso}|${state.width}x${state.height}|${state.bbox}`;
   }
 
-  function preloadImageFrame(key, url, frameTime, signal) {
-    if (frameCache.has(key)) {
-      return frameCache.get(key);
-    }
-
-    const promise = new Promise((resolve, reject) => {
+  function loadImage(url, frameTime, signal, cached) {
+    return new Promise((resolve, reject) => {
       const img = new Image();
       let settled = false;
       const finish = function (error) {
@@ -605,7 +614,7 @@
           img.removeAttribute("src");
           reject(error);
         } else {
-          resolve({ url, frameTime });
+          resolve({ url, frameTime, cached });
         }
       };
       const onAbort = function () {
@@ -613,12 +622,12 @@
       };
       const timeoutId = window.setTimeout(function () {
         finish(new Error("Radar request timed out."));
-      }, RADAR_REQUEST_TIMEOUT_MS);
+      }, cached ? CACHE_TIMEOUT_MS : RADAR_REQUEST_TIMEOUT_MS);
       img.onload = function () {
         finish();
       };
       img.onerror = function () {
-        finish(new Error(`Frame failed for ${key}`));
+        finish(new Error("Radar frame unavailable."));
       };
       signal.addEventListener("abort", onAbort, { once: true });
       if (signal.aborted) {
@@ -627,7 +636,23 @@
       }
       img.src = url;
     });
+  }
 
+  async function loadFrame(url, frameTime, signal) {
+    if (cachedImageBounds && frameTime <= requestedRadarSlot) {
+      try {
+        return await loadImage(`./radar/${frameTime.getTime()}.png`, frameTime, signal, true);
+      } catch (error) {
+        if (signal.aborted) throw error;
+        // A missing slot, unavailable KV or slow cache must not block live WMS.
+      }
+    }
+    return loadImage(url, frameTime, signal, false);
+  }
+
+  function preloadImageFrame(key, url, frameTime, signal) {
+    if (frameCache.has(key)) return frameCache.get(key);
+    const promise = loadFrame(url, frameTime, signal);
     frameCache.set(key, promise);
     promise.catch(function () {
       if (frameCache.get(key) === promise) frameCache.delete(key);
@@ -770,7 +795,7 @@
           showFrame(frame, 0, slot);
           loadingState.classList.add("hidden");
           setRadarStatus(`Stand ${formatTime(frame.frameTime)} – lade aktuelles Radar …`);
-        }, lag * RADAR_PREVIEW_DELAY_MS));
+        }, (cachedImageBounds ? lag - 1 : lag) * RADAR_PREVIEW_DELAY_MS));
       }
     }
 
@@ -813,6 +838,7 @@
     setTimelineReadyState(false);
     currentFrames = [];
     setRadarStatus(radarOverlayLayer ? "Aktualisiere Radar – bisheriges Bild bleibt sichtbar." : "");
+    if (!radarOverlayLayer) radarSource.textContent = "Radar wird geladen …";
     loadingState.classList.remove("hidden");
 
     try {
@@ -836,6 +862,7 @@
       setRadarStatus(delayMessage + (frames.length < createFilmTimeline(currentAnchorTime).length ? "Zeitverlauf unvollständig. Zum Wiederholen nach unten ziehen." : ""));
     } catch (_error) {
       if (runId !== currentFilmRunId) return;
+      if (!radarOverlayLayer) radarSource.textContent = "Kein Radarbild";
       setRadarStatus(radarOverlayLayer
         ? "Radar konnte nicht aktualisiert werden. Angezeigtes Bild ist möglicherweise veraltet. Zum Wiederholen nach unten ziehen."
         : "Radar gerade nicht verfügbar. Zum Wiederholen nach unten ziehen.");

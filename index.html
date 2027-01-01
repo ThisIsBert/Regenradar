@@ -9,7 +9,7 @@
   <link rel="icon" href="icons/icon-192.png" sizes="192x192" type="image/png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
-  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="app.css?v=radar-cache-v1">
 </head>
 <body>
   <main class="app">
@@ -27,6 +27,10 @@
         <span id="timelineStart">--:--</span>
         <span id="timelineMid">--:--</span>
         <span id="timelineEnd">--:--</span>
+      </div>
+      <div class="radar-source">
+        <span id="radarSource">Radar wird geladen …</span>
+        <span>Radarbild · <a href="https://www.dwd.de/copyright">DWD</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></span>
       </div>
     </section>
 
@@ -46,6 +50,6 @@
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="" defer></script>
   <script src="forecast-model.js?v=20260913-hourly-v2" defer></script>
-  <script src="app.js?v=radar-preview-v1" defer></script>
+  <script src="app.js?v=radar-cache-v1" defer></script>
 </body>
 </html>
