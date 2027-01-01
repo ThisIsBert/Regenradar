@@ -8,6 +8,7 @@ Minimale statische PWA fuer ein datensparsames Regenradar mit festem Heidelberg-
 - Radar als DWD-WMS-Overlay
 - Beim Laden zuerst ein zeitlich explizites Radarbild, danach automatisches Laden der Filmframes (`-60/+60 min` in 5-Minuten-Schritten)
 - Radar-Anfragen enden nach maximal 20 Sekunden; fehlt das aktuelle Bild, werden bis zu zwei aeltere 5-Minuten-Slots versucht und als verzoegert gekennzeichnet
+- Solange beim ersten Laden kein Bild sichtbar ist, startet nach 1,5 und 3 Sekunden jeweils ein weiterer Abruf fuer die beiden vorherigen Zeitpunkte. Eine frueher verfuegbare Vorschau zeigt ihren Zeitstempel, bis das neueste verfuegbare Bild feststeht.
 - Das Ladesymbol verschwindet mit dem ersten Bild; der Zeitverlauf wird schrittweise bedienbar. Fehler und unvollstaendige Filme werden angezeigt
 - Fehlgeschlagene Anfragen werden nicht behalten; fruehere Prognoseframes werden bei Aktualisierungen auch im Browser neu geladen
 - Kein Auto-Play: Navigation nur per Scrubbing ueber die Zeitleiste
