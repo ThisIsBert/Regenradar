@@ -31,6 +31,7 @@
   const loadingState = document.getElementById("loadingState");
   const radarStatus = document.getElementById("radarStatus");
   const radarSource = document.getElementById("radarSource");
+  const radarCacheStatus = document.getElementById("radarCacheStatus");
   const timelineTrack = document.getElementById("timelineTrack");
   const timelineMarker = document.getElementById("timelineMarker");
   const timelineStart = document.getElementById("timelineStart");
@@ -683,7 +684,6 @@
     });
     const state = getRadarRequestState();
     const frameByIndex = new Array(timeline.length);
-    let nextIndex = 0;
     let loadedCount = 0;
 
     const publish = function () {
@@ -700,15 +700,12 @@
       });
     };
 
-    async function worker() {
-      while (nextIndex < timeline.length) {
-        const index = order[nextIndex];
-        nextIndex += 1;
-
-        if (runId !== currentFilmRunId) {
-          return;
-        }
-
+    async function worker(historyFirst) {
+      while (order.length && runId === currentFilmRunId) {
+        // Keep one of the existing requests free for history even if all
+        // other workers are waiting for slow DWD forecasts.
+        const next = historyFirst ? order.findIndex(i => timeline[i] <= anchorTime) : 0;
+        const [index] = order.splice(Math.max(0, next), 1);
         try {
           const frame = await preloadRadarFrame(layer, timeline[index], state, signal);
           frameByIndex[index] = frame;
@@ -723,7 +720,7 @@
     const workers = [];
     const workerCount = Math.min(FILM_PARALLEL_REQUESTS, timeline.length);
     for (let i = 0; i < workerCount; i += 1) {
-      workers.push(worker());
+      workers.push(worker(cachedImageBounds && i === 0));
     }
 
     await Promise.all(workers);
@@ -837,6 +834,7 @@
 
     setTimelineReadyState(false);
     currentFrames = [];
+    radarCacheStatus.hidden = true;
     setRadarStatus(radarOverlayLayer ? "Aktualisiere Radar – bisheriges Bild bleibt sichtbar." : "");
     if (!radarOverlayLayer) radarSource.textContent = "Radar wird geladen …";
     loadingState.classList.remove("hidden");
@@ -855,6 +853,12 @@
       const frames = await buildRadarFilmFramesParallel(runId, currentAnchorTime, FILM_LAYER, signal, function (update) {
         currentFrames = update.frames;
         setTimelineReadyState(currentFrames.length > 1);
+        if (cachedImageBounds) {
+          const hits = currentFrames.filter(frame => frame.cached && frame.frameTime <= currentAnchorTime).length;
+          const total = FILM_WINDOW_MINUTES / STEP_MINUTES + 1;
+          radarCacheStatus.textContent = `Cloudflare-Cache · ${hits} von ${total} Bildern bis ${formatTime(currentAnchorTime)}`;
+          radarCacheStatus.hidden = false;
+        }
       });
       if (runId !== currentFilmRunId) return;
       currentFrames = frames;

@@ -102,6 +102,7 @@ test('shows current radar before film finishes; partial timeline seeks by time a
   assert.equal(h.api.state().frames.length, 25);
   assert.equal(h.images.length, 25, 'current frame is reused by film');
   assert.equal(h.api.state().overlay.getElement().src, selected);
+  assert.equal(h.element('radarCacheStatus').hidden, true);
   assert.equal(h.element('radarStatus').textContent, '');
   assert.equal(h.timers.size, 0);
 });
@@ -274,8 +275,42 @@ test('cache serves observations, forecasts go directly to DWD and the source fol
   }
   h.api.seek(1);
   assert.match(h.element('radarSource').textContent, /DWD direkt/);
+  assert.match(h.element('radarCacheStatus').textContent, /13 von 13 Bildern/);
   h.api.seek(0);
   assert.match(h.element('radarSource').textContent, /Cloudflare-Cache/);
+});
+
+test('a direct current image and stalled forecasts do not hide or block the cached history', async () => {
+  const h = harness(true);
+  const run = h.api.load();
+  await h.flush();
+  h.expire(0);
+  h.images[0].onerror();
+  h.images[1].onload();
+  await h.flush();
+  assert.match(h.element('radarSource').textContent, /Cloudflare-Cache/);
+  h.pending()[0].onload();
+  await h.flush();
+  assert.match(h.element('radarSource').textContent, /DWD direkt/);
+  for (let batch = 0; batch < 12; batch++) {
+    assert.ok(h.pending().length <= 5);
+    const cached = h.pending().filter(img => img.url.startsWith('./radar/'));
+    if (!cached.length) break;
+    cached.forEach(img => img.onload());
+    await h.flush();
+  }
+  assert.equal(h.api.state().frames.length, 13);
+  assert.equal(h.element('radarCacheStatus').hidden, false);
+  assert.match(h.element('radarCacheStatus').textContent, /12 von 13 Bildern/);
+  h.api.seek(0);
+  assert.match(h.element('radarSource').textContent, /Cloudflare-Cache/);
+  for (let batch = 0; batch < 10 && h.pending().length; batch++) {
+    h.pending().forEach(img => img.onload());
+    await h.flush();
+  }
+  await run;
+  assert.match(h.element('radarCacheStatus').textContent, /12 von 13 Bildern/);
+  assert.equal(h.api.state().frames.length, 25);
 });
 
 test('missing and slow cache slots fall back to the same timestamp at DWD', async () => {

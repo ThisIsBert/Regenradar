@@ -1,4 +1,4 @@
-const CACHE_NAME = "regenradar-shell-v34";
+const CACHE_NAME = "regenradar-shell-v35";
 const VENDOR_CACHE = "regenradar-vendor-v1";
 const ACTIVE_CACHES = [CACHE_NAME, VENDOR_CACHE];
 const SHELL_FILES = [
@@ -6,7 +6,7 @@ const SHELL_FILES = [
   "./index.html",
   "./app.css?v=radar-cache-v1",
   "./forecast-model.js?v=20260913-hourly-v2",
-  "./app.js?v=radar-cache-v1",
+  "./app.js?v=radar-cache-v2",
   "./manifest.webmanifest",
   "./icons/icon-192.png",
   "./icons/icon-512.png",

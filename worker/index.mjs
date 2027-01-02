@@ -27,8 +27,12 @@ function isMap(buffer) {
 }
 
 export async function refresh(radar, now, fetchMap = fetch) {
-  const slot = Math.floor(now / STEP) * STEP - STEP;
+  // The app first requests 14:20 at 14:25. Prepare it at 14:24 so KV
+  // can propagate it, then check for a missed observation at 14:26.
+  const early = now % STEP >= STEP - 60_000;
+  const slot = Math.floor(now / STEP) * STEP - (early ? 0 : STEP);
   for (const time of [slot, slot - STEP]) {
+    if (!early && await radar.get(key(time), "arrayBuffer")) return;
     const response = await fetchMap(mapUrl(time), { signal: AbortSignal.timeout(55000) });
     if (!response.ok || !response.headers.get("content-type")?.startsWith("image/png")) {
       await response.body?.cancel();
@@ -41,6 +45,7 @@ export async function refresh(radar, now, fetchMap = fetch) {
     if (!Number.isFinite(run) || run < time) {
       await response.body?.cancel();
       if (!Number.isFinite(run)) throw new Error("DWD reference time missing");
+      if (early) return; // The second trigger will retry this exact time.
       continue;
     }
     const png = await response.arrayBuffer();

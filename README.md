@@ -29,9 +29,11 @@ Bei einem bereits verbundenen Worker unter **Einstellungen → Build → Branch 
 
 ### Prüfen
 
-- Beim ersten Aufruf ist **DWD direkt** normal. Cloudflare kann bis zu 15 Minuten brauchen, um den Zeitplan zu aktivieren. Dann läuft der Abruf im Fünf-Minuten-Takt. Nach 15–20 Minuten die App aktualisieren und die Zeitleiste 5–10 Minuten zurückziehen. Bei einem Treffer steht unter ihr **Cloudflare-Cache** mit der Bildzeit.
-- Einmal pro Lauf wird höchstens ein geprüftes PNG für Heidelberg unter seinem Zeitstempel gespeichert. Bei regulärem Betrieb sind das maximal 288 Schreibvorgänge am Tag. Die Bilder laufen nach 90 Minuten ab. Der Verlauf füllt sich über die erste Stunde. [KV-Freigrenzen](https://developers.cloudflare.com/kv/platform/pricing/) gelten pro Konto. Andere Projekte zählen mit.
-- Der Worker prüft die vom DWD mitgelieferte Referenzzeit. Fehlt sie, wird kein Bild gespeichert. Fehlende Bilder und Prognosen bezieht die App direkt vom DWD. Auf eine Cache-Antwort wartet sie maximal 900 ms. Gegebenenfalls im Cloudflare-Dashboard die Ausführungen des Zeitplans prüfen.
+- Die erste Zeile unter der Zeitleiste zeigt die Quelle des ausgewählten Bildes. Die zweite zählt die Cache-Treffer für die zwölf zurückliegenden Bilder und das Bild in der Mitte. Die zwölf Prognosen rechts kommen direkt vom DWD und zählen nicht mit. Beim Laden bleibt eine der fünf parallelen Anfragen für den Verlauf verfügbar, solange dort noch Bilder ausstehen.
+- Die App wechselt alle fünf Minuten zum nächsten Bild. Zum Beispiel soll das Bild von 14:20 ab 14:25 sichtbar sein. Der Worker ruft es um 14:24 ab und prüft um 14:26, ob es im Speicher liegt. Nur bei einer Lücke fragt er den DWD erneut an. Vor 14:25 liefert der Worker dieses Bild auch dann nicht aus, wenn es bereits vorliegt.
+- Der Worker speichert nur geprüfte PNGs mit einer DWD-Referenzzeit ab der Bildzeit. Bei einem fehlenden Bild oder nach 900 ms Wartezeit wechselt die App für diesen Zeitpunkt zu **DWD direkt**. Auch während der Verteilung eines neuen Bildes in Cloudflare KV ist das möglich.
+- Cloudflare kann bis zu 15 Minuten brauchen, um die Zeitpläne zu aktivieren. Der Verlauf füllt sich über die erste Stunde. Bleibt der Zähler bei null, im Cloudflare-Dashboard die beiden Zeitpläne und die KV-Bindung prüfen.
+- Pro Lauf wird höchstens ein PNG gespeichert. Bei regulärem Betrieb sind das 288 Schreibvorgänge und 288 Kontrollabrufe am Tag, zuzüglich der Bildabrufe der App. Die Bilder laufen nach 90 Minuten ab. [KV-Freigrenzen](https://developers.cloudflare.com/kv/platform/pricing/) gelten pro Konto. Andere Projekte zählen mit.
 - Der Zeitplan läuft auch bei geschlossener App. Um den Test zu beenden, den Worker in Cloudflare löschen und bei Bedarf den zugehörigen KV-Namespace entfernen. Die GitHub-Verbindung allein zu trennen beendet den Zeitplan nicht.
 
 ### Lokal prüfen
